@@ -61,21 +61,37 @@ var EventTypeDict = map[string]string{
 }
 
 // HouseDict — код системы домов -> английское имя.
+// Полный набор кодов swe_houses(); E — алиас A (в UI не показывается, но
+// остаётся для совместимости). Держать в синхроне с клиентским
+// ASTRO_META.houses (astro3d.ru/html/js/lib/sweph/astro.js) и
+// html/js/i18n/{ru,en}.json → houses.
 var HouseDict = map[string]string{
-	"P": "Placidus",
-	"K": "Koch",
-	"O": "Porphyry",
-	"W": "Equal (whole sign)",
-	"R": "Regiomontanus",
+	"A": "Equal (from Asc)",
+	"B": "Alcabitius",
 	"C": "Campanus",
+	"D": "Equal (from MC)",
 	"E": "Equal",
-	"V": "Vehlow equal",
-	"X": "Axial rotation",
-	"H": "Azimuthal (horizontal)",
-	"T": "Polich/Page (topocentric)",
-	"B": "Alcabitus",
+	"F": "Carter poli-equatorial",
 	"G": "Gauquelin sectors",
+	"H": "Horizon/azimuth",
+	"I": "Sunshine (Treindl)",
+	"i": "Sunshine (Makransky)",
+	"J": "Savard-A",
+	"K": "Koch",
+	"L": "Pullen SD (sinusoidal delta)",
 	"M": "Morinus",
+	"N": "Equal (1st = 0° Aries)",
+	"O": "Porphyry",
+	"P": "Placidus",
+	"Q": "Pullen SR (sinusoidal ratio)",
+	"R": "Regiomontanus",
+	"S": "Sripati",
+	"T": "Polich/Page (topocentric)",
+	"U": "Krusinski-Pisa-Goelzer",
+	"V": "Equal (Vehlow)",
+	"W": "Equal (whole sign)",
+	"X": "Axial rotation",
+	"Y": "APC houses",
 }
 
 // RetroDict — значение поля r для событий типа "r".
