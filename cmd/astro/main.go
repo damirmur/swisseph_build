@@ -294,7 +294,7 @@ func executeAstroJob(jobType string) {
 	case "period":
 		tStart, _ := time.Parse("2006-01-02 15:04", periodStart)
 		tEnd, _ := time.Parse("2006-01-02 15:04", periodEnd)
-		result, err = calc.ComputePeriod(ctx, tStart, tEnd, stepHours)
+		result, err = calc.ComputePeriod(ctx, tStart, tEnd, stepHours, 0)
 	case "calendar":
 		var tStart, tEnd time.Time
 		if calMonth > 0 {

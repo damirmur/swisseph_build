@@ -61,14 +61,32 @@ func GetPlanetName(id int) string {
 	return names[id]
 }
 
+// Флаги Swiss Ephemeris, используемые в расчёте периода. Значения совпадают
+// с include/swephexp.h (SEFLG_SWIEPH и т.д.); продублированы здесь, чтобы
+// вызывающий код (astro-core) мог проверять маску битов без cgo.
+const (
+	FlagSwissEph     = 2
+	FlagMoshier      = 4
+	FlagHeliocentric = 8
+	FlagSpeed        = 256
+)
+
 // GetPlanetIDs возвращает список ID планет для расчетов
 func GetPlanetIDs() []int {
 	return []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12}
 }
 
-// calcPlanet рассчитывает положение планеты (без дома) на заданный юлианский момент.
-func calcPlanet(id int, tjdUt C.double, xx *[6]C.double, serr *[256]C.char) (Position, bool) {
-	if C.swe_calc_ut(tjdUt, C.int(id), C.SEFLG_SWIEPH|C.SEFLG_SPEED, (*C.double)(unsafe.Pointer(xx)), (*C.char)(unsafe.Pointer(serr))) < 0 {
+// GetHeliocentricPlanetIDs — тела, для которых гелиоцентрическая долгота имеет
+// смысл. Солнце (0), узлы (10/11) и Лилит (12) в гелиоцентрической системе
+// всегда 0° и в выдачу/аспекты не попадают. Луна остаётся: SE считает её
+// гелиоцентрическое положение на основе Земли.
+func GetHeliocentricPlanetIDs() []int {
+	return []int{1, 2, 3, 4, 5, 6, 7, 8, 9}
+}
+
+// calcPlanetWithFlags рассчитывает положение планеты с заданными флагами SE.
+func calcPlanetWithFlags(id int, tjdUt C.double, flags int, xx *[6]C.double, serr *[256]C.char) (Position, bool) {
+	if C.swe_calc_ut(tjdUt, C.int(id), C.int(flags), (*C.double)(unsafe.Pointer(xx)), (*C.char)(unsafe.Pointer(serr))) < 0 {
 		return Position{}, false
 	}
 	return Position{
@@ -78,6 +96,11 @@ func calcPlanet(id int, tjdUt C.double, xx *[6]C.double, serr *[256]C.char) (Pos
 		Latitude:  float64(xx[1]),
 		Speed:     float64(xx[3]),
 	}, true
+}
+
+// calcPlanet рассчитывает положение планеты (без дома) на заданный юлианский момент.
+func calcPlanet(id int, tjdUt C.double, xx *[6]C.double, serr *[256]C.char) (Position, bool) {
+	return calcPlanetWithFlags(id, tjdUt, FlagSwissEph|FlagSpeed, xx, serr)
 }
 
 // calcPlanetWithHouse рассчитывает положение планеты с номером её дома.
@@ -248,10 +271,19 @@ func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1
 	}, nil
 }
 
-// ComputePeriod выполняет расчет движения за период
-func (c *Calculator) ComputePeriod(ctx context.Context, start, end time.Time, stepHours int) (*AstroResult, error) {
+// ComputePeriod выполняет расчет движения за период.
+// flags — флаги Swiss Ephemeris; 0 означает SWIEPH|SPEED (топоцентрический
+// режим по умолчанию, как было до появления параметра flag в API).
+func (c *Calculator) ComputePeriod(ctx context.Context, start, end time.Time, stepHours, flags int) (*AstroResult, error) {
 	if stepHours <= 0 {
 		stepHours = 24
+	}
+	if flags == 0 {
+		flags = FlagSwissEph | FlagSpeed
+	}
+	ids := GetPlanetIDs()
+	if flags&FlagHeliocentric != 0 {
+		ids = GetHeliocentricPlanetIDs()
 	}
 
 	var slices []TimeSlice
@@ -271,8 +303,8 @@ func (c *Calculator) ComputePeriod(ctx context.Context, start, end time.Time, st
 		var xx [6]C.double
 		var serr [256]C.char
 
-		for _, id := range GetPlanetIDs() {
-			if p, ok := calcPlanet(id, tjdUt, &xx, &serr); ok {
+		for _, id := range ids {
+			if p, ok := calcPlanetWithFlags(id, tjdUt, flags, &xx, &serr); ok {
 				planets = append(planets, p)
 			}
 		}
