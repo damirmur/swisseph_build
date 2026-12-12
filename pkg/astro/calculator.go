@@ -135,17 +135,25 @@ func buildAspects(planets []Position) []Aspect {
 		}
 	}
 
+	sortAspects(aspectsList)
+	return aspectsList
+}
+
+// sortAspects упорядочивает аспекты по паре id: сначала первая планета, затем
+// вторая. Куспиды (id ≥ 101) оказываются после планет с тем же первым id.
+func sortAspects(aspectsList []Aspect) {
 	sort.Slice(aspectsList, func(i, j int) bool {
 		if aspectsList[i].Planet1ID == aspectsList[j].Planet1ID {
 			return aspectsList[i].Planet2ID < aspectsList[j].Planet2ID
 		}
 		return aspectsList[i].Planet1ID < aspectsList[j].Planet1ID
 	})
-	return aspectsList
 }
 
-// ComputeNatal выполняет натальный расчет
-func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon float64, hsys string) (*AstroResult, error) {
+// ComputeNatal выполняет натальный расчет.
+// housePoints — номера домов (1..12), к куспидам которых нужно посчитать
+// аспекты планет; пусто — прежнее поведение без аспектов к домам.
+func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon float64, hsys string, housePoints ...int) (*AstroResult, error) {
 	var dret [2]C.double
 	C.swe_utc_to_jd(
 		C.int(t.Year()), C.int(int(t.Month())), C.int(t.Day()),
@@ -187,6 +195,10 @@ func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon flo
 
 	var aspectsList []Aspect
 	aspectsList = buildAspects(planetsList)
+	if len(housePoints) > 0 {
+		aspectsList = append(aspectsList, BuildAspectsToHousePoints(planetsList, BuildHousePoints(housesList, housePoints))...)
+		sortAspects(aspectsList)
+	}
 
 	return &AstroResult{
 		Type:      "natal",
@@ -197,8 +209,10 @@ func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon flo
 	}, nil
 }
 
-// ComputeSynastry выполняет расчет совместимости
-func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1, lon1 float64, hsys string) (*AstroResult, error) {
+// ComputeSynastry выполняет расчет совместимости.
+// housePoints — номера домов карты A (1..12): считаются аспекты планет B
+// к куспидам A; пусто — прежнее поведение.
+func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1, lon1 float64, hsys string, housePoints ...int) (*AstroResult, error) {
 	var dret1, dret2 [2]C.double
 	C.swe_utc_to_jd(C.int(t1.Year()), C.int(int(t1.Month())), C.int(t1.Day()), C.int(t1.Hour()), C.int(t1.Minute()), C.double(t1.Second()), C.SE_GREG_CAL, &dret1[0], nil)
 	C.swe_utc_to_jd(C.int(t2.Year()), C.int(int(t2.Month())), C.int(t2.Day()), C.int(t2.Hour()), C.int(t2.Minute()), C.double(t2.Second()), C.SE_GREG_CAL, &dret2[0], nil)
@@ -253,12 +267,26 @@ func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1
 		}
 	}
 
-	sort.Slice(aspectsList, func(i, j int) bool {
-		if aspectsList[i].Planet1ID == aspectsList[j].Planet1ID {
-			return aspectsList[i].Planet2ID < aspectsList[j].Planet2ID
+	// Планеты B → куспиды A: псевдо-ID начала дома 100+номер.
+	if len(housePoints) > 0 {
+		for _, pB := range planetsB {
+			for _, cusp := range BuildHousePoints(housesList, housePoints) {
+				if name, _, exactDiff, isAspect := CalculateAspect(pB.Longitude, cusp.Longitude); isAspect {
+					aspectsList = append(aspectsList, Aspect{
+						Planet1ID: pB.ID,
+						Planet2ID: cusp.ID,
+						Planet1:   pB.Name + " (Transit)",
+						Planet2:   cusp.Name + " (Natal)",
+						Type:      name,
+						Degree:    exactDiff,
+						Orb:       exactDiff,
+					})
+				}
+			}
 		}
-		return aspectsList[i].Planet1ID < aspectsList[j].Planet1ID
-	})
+	}
+
+	sortAspects(aspectsList)
 
 	return &AstroResult{
 		Type:      "synastry",

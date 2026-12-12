@@ -130,6 +130,7 @@ func GetSignRuGenitive(idx int) string {
 type FilterConfig struct {
 	MaxOrb      *float64        // Фильтр по точности орбиса (например, 1.0). Если nil — фильтрация по орбису отключена
 	Planets     map[string]bool // Разрешенные имена или ID планет (например, {"Sun": true, "Moon": true, "0": true, "1": true})
+	HousePoints map[int]bool    // Разрешенные начала домов 1..12 для аспектов к куспидам; nil — без ограничения
 	AspectTypes map[string]bool // Разрешенные типы аспектов (например, {"Conjunction": true, "Trine": true})
 	EventTypes  map[string]bool // Разрешенные типы событий календаря (например, {"lunD": true, "noC": true})
 }
@@ -181,6 +182,18 @@ func (r *AstroResult) ApplyFilter(cfg FilterConfig) {
 				return false
 			}
 		}
+		// Куспид (начало дома) — не планета: проверяем его по HousePoints,
+		// а не по списку Planets, иначе все аспекты к домам отсекались бы.
+		h1, isHousePoint1 := IsHousePointID(a.Planet1ID)
+		h2, isHousePoint2 := IsHousePointID(a.Planet2ID)
+		if len(cfg.HousePoints) > 0 {
+			if isHousePoint1 && !cfg.HousePoints[h1] {
+				return false
+			}
+			if isHousePoint2 && !cfg.HousePoints[h2] {
+				return false
+			}
+		}
 		// Фильтр по планетам, участвующим в аспекте
 		if len(cfg.Planets) > 0 {
 			p1Clean := strings.TrimSuffix(strings.TrimSuffix(a.Planet1, " (Transit)"), " (Natal)")
@@ -188,8 +201,8 @@ func (r *AstroResult) ApplyFilter(cfg FilterConfig) {
 			p1IDStr := fmt.Sprintf("%d", a.Planet1ID)
 			p2IDStr := fmt.Sprintf("%d", a.Planet2ID)
 
-			p1Allowed := cfg.Planets[p1Clean] || cfg.Planets[p1IDStr]
-			p2Allowed := cfg.Planets[p2Clean] || cfg.Planets[p2IDStr]
+			p1Allowed := isHousePoint1 || cfg.Planets[p1Clean] || cfg.Planets[p1IDStr]
+			p2Allowed := isHousePoint2 || cfg.Planets[p2Clean] || cfg.Planets[p2IDStr]
 
 			if !p1Allowed || !p2Allowed {
 				return false
