@@ -269,8 +269,9 @@ func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1
 
 	// Планеты B → куспиды A: псевдо-ID начала дома 100+номер.
 	if len(housePoints) > 0 {
+		cuspsA := BuildHousePoints(housesList, housePoints)
 		for _, pB := range planetsB {
-			for _, cusp := range BuildHousePoints(housesList, housePoints) {
+			for _, cusp := range cuspsA {
 				if name, _, exactDiff, isAspect := CalculateAspect(pB.Longitude, cusp.Longitude); isAspect {
 					aspectsList = append(aspectsList, Aspect{
 						Planet1ID: pB.ID,
