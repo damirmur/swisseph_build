@@ -39,13 +39,14 @@ type TransitSeriesData struct {
 // kind: "enter" (вход в орб), "exact" (точный/ближайший к точному),
 // "leave" (выход из орба).
 type TransitAspectEvent struct {
-	Date      string  `json:"date"`
-	TransitID int     `json:"transit_id"`
-	NatalID   int     `json:"natal_id"`
-	Type      string  `json:"type"`
-	Angle     float64 `json:"angle"`
-	Orb       float64 `json:"orb"`
-	Kind      string  `json:"kind"`
+	Date       string  `json:"date"`
+	TransitID  int     `json:"transit_id"`
+	NatalID    int     `json:"natal_id"`
+	NatalHouse int     `json:"natal_house,omitempty"` // 1..12, если natal_id — начало дома (100+дом)
+	Type       string  `json:"type"`
+	Angle      float64 `json:"angle"`
+	Orb        float64 `json:"orb"`
+	Kind       string  `json:"kind"`
 }
 
 // NatalPeriodData — блок data самоописываемого ответа /api/v1/natal-period.
@@ -162,7 +163,8 @@ func findExactAspectToNatal(transitID int, natalLon, angle float64, approx time.
 // определяя для каждой транзитной планеты её положение в домах натала,
 // а также события аспектов транзит->натал (вход/точный/выход) внутри орба maxOrb.
 func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time, lat, lon float64, hsys string,
-	start, end time.Time, stepHours int, transitIDs []int, maxOrb float64, aspectAngles []float64, outLoc *time.Location) (*NatalPeriodData, error) {
+	start, end time.Time, stepHours int, transitIDs []int, maxOrb float64, aspectAngles []float64,
+	housePoints []int, outLoc *time.Location) (*NatalPeriodData, error) {
 
 	if stepHours <= 0 {
 		stepHours = 24
@@ -184,6 +186,14 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 	natalIDs := make([]int, len(natal.Planets))
 	for i, p := range natal.Planets {
 		natalIDs[i] = p.ID
+	}
+	// Цели-куспиды (101..112): аспекты транзитов к началам домов.
+	for _, h := range housePoints {
+		if h < 1 || h > 12 || h > len(cusps) {
+			continue
+		}
+		natalIDs = append(natalIDs, HousePointID(h))
+		natalLons = append(natalLons, cusps[h-1])
 	}
 
 	cfgs := AspectConfigs(aspectAngles, maxOrb)
@@ -329,14 +339,19 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 
 func emitTransitEvent(events *[]TransitAspectEvent, t time.Time, transitID, natalID int, cfg AspectConfig, orb float64, kind string, lonT float64, outLoc *time.Location) {
 	_ = lonT // долгота транзита в момент события (при необходимости можно добавить в структуру)
+	natalHouse := 0
+	if h, ok := IsHousePointID(natalID); ok {
+		natalHouse = h
+	}
 	*events = append(*events, TransitAspectEvent{
-		Date:      t.In(outLoc).Format(time.RFC3339),
-		TransitID: transitID,
-		NatalID:   natalID,
-		Type:      cfg.Name,
-		Angle:     cfg.Angle,
-		Orb:       orb,
-		Kind:      kind,
+		Date:       t.In(outLoc).Format(time.RFC3339),
+		TransitID:  transitID,
+		NatalID:    natalID,
+		NatalHouse: natalHouse,
+		Type:       cfg.Name,
+		Angle:      cfg.Angle,
+		Orb:        orb,
+		Kind:       kind,
 	})
 }
 
@@ -360,18 +375,19 @@ func NewNatalPeriodMeta() Meta {
 			Ref:         "aspects",
 		},
 	}, map[string]string{
-		"city":    "Город натальной карты и часовой пояс периода (альтернатива lat/lon)",
-		"lat":     "Широта натальной карты",
-		"lon":     "Долгота натальной карты",
-		"date":    "Дата/время натальной карты (ISO-8601 или Y-M-D H:M:S)",
-		"time":    "Время натальной карты (HH:MM, по умолчанию 12:00)",
-		"hsys":    "Система домов (по умолчанию P)",
-		"tz":      "Часовой пояс IANA (необязательно)",
-		"start":   "Начало периода (ISO-8601); по умолчанию — текущий момент",
-		"end":     "Конец периода (ISO-8601); по умолчанию — +1 месяц от начала",
-		"step":    "Шаг между срезами в часах (по умолчанию 24)",
-		"planets": "Список транзитных планет (коды через запятую); по умолчанию 0-10,12",
-		"max_orb": "Орб аспекта в градусах (по умолчанию 1)",
-		"aspects": "Фильтр углов аспектов (через запятую); по умолчанию мажорные 0,60,90,120,180",
+		"city":         "Город натальной карты и часовой пояс периода (альтернатива lat/lon)",
+		"lat":          "Широта натальной карты",
+		"lon":          "Долгота натальной карты",
+		"date":         "Дата/время натальной карты (ISO-8601 или Y-M-D H:M:S)",
+		"time":         "Время натальной карты (HH:MM, по умолчанию 12:00)",
+		"hsys":         "Система домов (по умолчанию P)",
+		"tz":           "Часовой пояс IANA (необязательно)",
+		"start":        "Начало периода (ISO-8601); по умолчанию — текущий момент",
+		"end":          "Конец периода (ISO-8601); по умолчанию — +1 месяц от начала",
+		"step":         "Шаг между срезами в часах (по умолчанию 24)",
+		"planets":      "Список транзитных планет (коды через запятую); по умолчанию 0-10,12",
+		"max_orb":      "Орб аспекта в градусах (по умолчанию 1)",
+		"aspects":      "Фильтр углов аспектов (через запятую); по умолчанию мажорные 0,60,90,120,180",
+		"house_points": "Начала домов натала (1–12 через запятую), к куспидам которых считать аспекты транзитов; natal_id = 100+номер",
 	})
 }

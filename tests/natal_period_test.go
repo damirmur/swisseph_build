@@ -37,7 +37,7 @@ func TestNatalPeriodExactAspectPrecision(t *testing.T) {
 	start := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
 	res, err := calc.ComputeNatalPeriod(ctx, natalTime, 55.75, 37.62, "P", start, end, 1,
-		[]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12}, 1.0, []float64{0, 60, 90, 120, 180}, time.UTC)
+		[]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12}, 1.0, []float64{0, 60, 90, 120, 180}, nil, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +77,45 @@ func TestNatalPeriodExactAspectPrecision(t *testing.T) {
 	}
 	if exactCount < 3 {
 		t.Fatalf("точных событий слишком мало: %d", exactCount)
+	}
+}
+
+// Аспекты транзитов к началам домов: natal_id = 100+дом, natal_house заполнен.
+func TestNatalPeriodHousePoints(t *testing.T) {
+	ephePath := os.Getenv("SE_EPHE_PATH")
+	if ephePath == "" {
+		ephePath = "../../ephe"
+	}
+	if _, err := os.Stat(ephePath); err != nil {
+		t.Skipf("каталог эфемерид %q не найден", ephePath)
+	}
+	calc := astro.NewCalculator(ephePath)
+	defer calc.Close()
+	ctx := context.Background()
+	natalTime := time.Date(1990, 1, 1, 9, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	res, err := calc.ComputeNatalPeriod(ctx, natalTime, 55.75, 37.62, "P", start, end, 2,
+		[]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12}, 1.0, []float64{0, 60, 90, 120, 180}, []int{1, 10}, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]bool{}
+	for _, e := range res.Aspects {
+		if e.NatalID < 101 || e.NatalID > 112 {
+			continue
+		}
+		seen[e.NatalID] = true
+		if want := e.NatalID - 100; e.NatalHouse != want {
+			t.Fatalf("natal_house=%d при natal_id=%d, ожидалось %d", e.NatalHouse, e.NatalID, want)
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("нет событий транзитов к началам домов")
+	}
+	for _, id := range []int{101, 110} {
+		if !seen[id] {
+			t.Errorf("нет событий к куспиду %d", id)
+		}
 	}
 }
