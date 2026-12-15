@@ -74,10 +74,11 @@ func ComputeBalance(planets []PlanetPoint) Balance {
 
 // NatalData — данные натальной карты в формате, совместимом со статическим chart.out.
 type NatalData struct {
-	Planets []PlanetPoint `json:"planets"`
-	Cusps   []float64     `json:"cusps"`
-	Aspects []Aspect      `json:"aspects,omitempty"`
-	Balance Balance       `json:"balance"`
+	Planets  []PlanetPoint `json:"planets"`
+	Cusps    []float64     `json:"cusps"`
+	Aspects  []Aspect      `json:"aspects,omitempty"`
+	Balance  Balance       `json:"balance"`
+	Patterns PatternSet    `json:"patterns"`
 }
 
 // PeriodData — данные периода в формате статического chartPeriod.out.
@@ -135,7 +136,13 @@ func ToNatalData(res *AstroResult) NatalData {
 	for _, h := range res.Houses {
 		cusps = append(cusps, h.Longitude)
 	}
-	return NatalData{Planets: planets, Cusps: cusps, Aspects: res.Aspects, Balance: ComputeBalance(planets)}
+	return NatalData{
+		Planets:  planets,
+		Cusps:    cusps,
+		Aspects:  res.Aspects,
+		Balance:  ComputeBalance(planets),
+		Patterns: DetectPatterns(planets),
+	}
 }
 
 // ToPeriodData преобразует AstroResult периода в компактный PeriodData.
@@ -167,7 +174,12 @@ func ToSynastryData(res *AstroResult) SynastryData {
 		for _, h := range res.HousesB {
 			cusps = append(cusps, h.Longitude)
 		}
-		chart2 = NatalData{Planets: planets, Cusps: cusps, Balance: ComputeBalance(planets)}
+		chart2 = NatalData{
+			Planets:  planets,
+			Cusps:    cusps,
+			Balance:  ComputeBalance(planets),
+			Patterns: DetectPatterns(planets),
+		}
 	}
 	return SynastryData{Chart1: chart1, Chart2: chart2, Aspects: res.Aspects}
 }

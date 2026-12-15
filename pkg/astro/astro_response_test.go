@@ -69,6 +69,35 @@ func TestToNatalDataIncludesBalance(t *testing.T) {
 	if d.Balance.Elements["fire"] != 1 || d.Balance.Elements["earth"] != 1 {
 		t.Fatalf("elements = %v", d.Balance.Elements)
 	}
+	// Фигуры считаются по тем же планетам 0–9 (узлы и прочие точки не входят).
+	if d.Patterns.Schema != PatternsSchema {
+		t.Fatalf("patterns.schema = %d", d.Patterns.Schema)
+	}
+	if d.Patterns.Jones.Type != "" || len(d.Patterns.Configurations) != 0 {
+		t.Fatalf("на двух планетах фигур быть не должно: %+v", d.Patterns)
+	}
+}
+
+func TestToNatalDataIncludesPatterns(t *testing.T) {
+	lons := jonesFixtures[3].lons // bucket_bowl
+	res := &AstroResult{Planets: make([]Position, 0, len(lons))}
+	for i, lon := range lons {
+		res.Planets = append(res.Planets, Position{ID: i, Longitude: lon})
+	}
+	d := ToNatalData(res)
+	if d.Patterns.Schema != PatternsSchema {
+		t.Fatalf("patterns.schema = %d", d.Patterns.Schema)
+	}
+	want := JonesFigure{
+		Type: JonesBucket, Base: JonesBowl, Handle: "Mars",
+		Span: 155, Gap: 140, Gaps: []float64{140, 65}, Ambiguous: []string{},
+	}
+	if !reflect.DeepEqual(d.Patterns.Jones, want) {
+		t.Fatalf("jones = %+v, ожидалось %+v", d.Patterns.Jones, want)
+	}
+	if len(d.Patterns.Configurations) == 0 {
+		t.Fatal("в эталонной карте bucket_bowl должен быть тау-квадрат")
+	}
 }
 
 func TestToSynastryDataBalanceBothCharts(t *testing.T) {
@@ -82,5 +111,9 @@ func TestToSynastryDataBalanceBothCharts(t *testing.T) {
 	}
 	if len(d.Chart2.Balance.Planets) != 1 || d.Chart2.Balance.Planets[0] != 1 {
 		t.Fatalf("chart2 balance = %+v", d.Chart2.Balance)
+	}
+	// Фигуры есть у обеих карт (schema=1 даже на неполном наборе планет).
+	if d.Chart1.Patterns.Schema != PatternsSchema || d.Chart2.Patterns.Schema != PatternsSchema {
+		t.Fatalf("patterns chart1=%+v chart2=%+v", d.Chart1.Patterns, d.Chart2.Patterns)
 	}
 }
