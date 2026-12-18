@@ -113,15 +113,44 @@ func calcPlanetWithHouse(id int, tjdUt, lat, armc, eps C.double, hsys C.int, xx 
 	return p, true
 }
 
-// buildAspects находит все пары мажорных аспектов внутри списка планет и сортирует их.
-func buildAspects(planets []Position) []Aspect {
+// AspectOptions — настройки орбисов расчёта. Orbs задаёт орбисы аспектов
+// планет между собой, HouseOrbs — аспектов планет к началам домов (nil —
+// используются Orbs). nil/пустая карта — прежние мажорные орбисы MajorAspects.
+type AspectOptions struct {
+	Orbs      map[float64]float64
+	HouseOrbs map[float64]float64
+}
+
+func (o AspectOptions) planetConfigs() []AspectConfig {
+	if len(o.Orbs) == 0 {
+		return MajorAspects
+	}
+	return AspectConfigsForOrbs(o.Orbs)
+}
+
+func (o AspectOptions) houseConfigs() []AspectConfig {
+	if len(o.HouseOrbs) > 0 {
+		return AspectConfigsForOrbs(o.HouseOrbs)
+	}
+	if len(o.Orbs) > 0 {
+		return AspectConfigsForOrbs(o.Orbs)
+	}
+	return MajorAspects
+}
+
+// buildAspectsWithConfigs находит аспекты внутри списка планет по заданным
+// конфигурациям и сортирует их. Пустой список конфигураций — MajorAspects.
+func buildAspectsWithConfigs(planets []Position, cfgs []AspectConfig) []Aspect {
 	var aspectsList []Aspect
+	if len(cfgs) == 0 {
+		cfgs = MajorAspects
+	}
 	for i := 0; i < len(planets); i++ {
 		for j := i + 1; j < len(planets); j++ {
 			p1 := planets[i]
 			p2 := planets[j]
 
-			if name, _, exactDiff, isAspect := CalculateAspect(p1.Longitude, p2.Longitude); isAspect {
+			if name, _, exactDiff, isAspect := CalculateAspectWith(p1.Longitude, p2.Longitude, cfgs); isAspect {
 				aspectsList = append(aspectsList, Aspect{
 					Planet1ID: p1.ID,
 					Planet2ID: p2.ID,
@@ -139,6 +168,11 @@ func buildAspects(planets []Position) []Aspect {
 	return aspectsList
 }
 
+// buildAspects находит все пары мажорных аспектов внутри списка планет и сортирует их.
+func buildAspects(planets []Position) []Aspect {
+	return buildAspectsWithConfigs(planets, MajorAspects)
+}
+
 // sortAspects упорядочивает аспекты по паре id: сначала первая планета, затем
 // вторая. Куспиды (id ≥ 101) оказываются после планет с тем же первым id.
 func sortAspects(aspectsList []Aspect) {
@@ -154,6 +188,12 @@ func sortAspects(aspectsList []Aspect) {
 // housePoints — номера домов (1..12), к куспидам которых нужно посчитать
 // аспекты планет; пусто — прежнее поведение без аспектов к домам.
 func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon float64, hsys string, housePoints ...int) (*AstroResult, error) {
+	return c.ComputeNatalWithOpts(ctx, t, lat, lon, hsys, housePoints, AspectOptions{})
+}
+
+// ComputeNatalWithOpts — натальный расчёт с настройками орбисов (включая
+// минорные аспекты, если они есть в opts.Orbs).
+func (c *Calculator) ComputeNatalWithOpts(ctx context.Context, t time.Time, lat, lon float64, hsys string, housePoints []int, opts AspectOptions) (*AstroResult, error) {
 	var dret [2]C.double
 	C.swe_utc_to_jd(
 		C.int(t.Year()), C.int(int(t.Month())), C.int(t.Day()),
@@ -194,9 +234,9 @@ func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon flo
 	}
 
 	var aspectsList []Aspect
-	aspectsList = buildAspects(planetsList)
+	aspectsList = buildAspectsWithConfigs(planetsList, opts.planetConfigs())
 	if len(housePoints) > 0 {
-		aspectsList = append(aspectsList, BuildAspectsToHousePoints(planetsList, BuildHousePoints(housesList, housePoints))...)
+		aspectsList = append(aspectsList, BuildAspectsToHousePointsWithConfigs(planetsList, BuildHousePoints(housesList, housePoints), opts.houseConfigs())...)
 		sortAspects(aspectsList)
 	}
 
@@ -213,6 +253,11 @@ func (c *Calculator) ComputeNatal(ctx context.Context, t time.Time, lat, lon flo
 // housePoints — номера домов карты A (1..12): считаются аспекты планет B
 // к куспидам A; пусто — прежнее поведение.
 func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1, lon1 float64, hsys string, housePoints ...int) (*AstroResult, error) {
+	return c.ComputeSynastryWithOpts(ctx, t1, t2, lat1, lon1, hsys, housePoints, AspectOptions{})
+}
+
+// ComputeSynastryWithOpts — синастрия с настройками орбисов.
+func (c *Calculator) ComputeSynastryWithOpts(ctx context.Context, t1, t2 time.Time, lat1, lon1 float64, hsys string, housePoints []int, opts AspectOptions) (*AstroResult, error) {
 	var dret1, dret2 [2]C.double
 	C.swe_utc_to_jd(C.int(t1.Year()), C.int(int(t1.Month())), C.int(t1.Day()), C.int(t1.Hour()), C.int(t1.Minute()), C.double(t1.Second()), C.SE_GREG_CAL, &dret1[0], nil)
 	C.swe_utc_to_jd(C.int(t2.Year()), C.int(int(t2.Month())), C.int(t2.Day()), C.int(t2.Hour()), C.int(t2.Minute()), C.double(t2.Second()), C.SE_GREG_CAL, &dret2[0], nil)
@@ -251,9 +296,11 @@ func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1
 	}
 
 	var aspectsList []Aspect
+	planetCfgs := opts.planetConfigs()
+	houseCfgs := opts.houseConfigs()
 	for _, pB := range planetsB {
 		for _, pA := range planetsA {
-			if name, _, exactDiff, isAspect := CalculateAspect(pB.Longitude, pA.Longitude); isAspect {
+			if name, _, exactDiff, isAspect := CalculateAspectWith(pB.Longitude, pA.Longitude, planetCfgs); isAspect {
 				aspectsList = append(aspectsList, Aspect{
 					Planet1ID: pB.ID,
 					Planet2ID: pA.ID,
@@ -272,7 +319,7 @@ func (c *Calculator) ComputeSynastry(ctx context.Context, t1, t2 time.Time, lat1
 		cuspsA := BuildHousePoints(housesList, housePoints)
 		for _, pB := range planetsB {
 			for _, cusp := range cuspsA {
-				if name, _, exactDiff, isAspect := CalculateAspect(pB.Longitude, cusp.Longitude); isAspect {
+				if name, _, exactDiff, isAspect := CalculateAspectWith(pB.Longitude, cusp.Longitude, houseCfgs); isAspect {
 					aspectsList = append(aspectsList, Aspect{
 						Planet1ID: pB.ID,
 						Planet2ID: cusp.ID,

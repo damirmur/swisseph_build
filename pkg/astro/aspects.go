@@ -3,6 +3,7 @@ package astro
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 )
 
@@ -34,14 +35,78 @@ func CalculateAspect(lon1, lon2 float64) (string, float64, float64, bool) {
 	return "", 0, 0, false
 }
 
-// aspectAngle возвращает угол аспекта по его имени (Conjunction, Sextile, ...) из MajorAspects.
+// aspectAngle возвращает угол аспекта по его имени (Conjunction, Sextile, ...).
+// Сначала ищем в MajorAspects, затем в AspectDict — так точные расчёты
+// работают и для минорных аспектов (30/45/72/135/150).
 func aspectAngle(name string) float64 {
 	for _, a := range MajorAspects {
 		if a.Name == name {
 			return a.Angle
 		}
 	}
+	for raw, n := range AspectDict {
+		if n == name {
+			if a, err := strconv.ParseFloat(raw, 64); err == nil {
+				return a
+			}
+		}
+	}
 	return 0
+}
+
+// AspectNameForAngle возвращает английское имя аспекта по углу.
+func AspectNameForAngle(angle float64) string {
+	if name := AspectDict[strconv.FormatFloat(angle, 'f', -1, 64)]; name != "" {
+		return name
+	}
+	return fmt.Sprintf("%.0f", angle)
+}
+
+// AspectConfigsWithOrbs строит конфигурации для выбранных углов с орбами из
+// карты orbs; для угла без записи используется fallback. Нулевой/отрицательный
+// орб допустим только как «точное попадание» (0).
+func AspectConfigsWithOrbs(angles []float64, orbs map[float64]float64, fallback float64) []AspectConfig {
+	seen := make(map[float64]bool, len(angles))
+	cfgs := make([]AspectConfig, 0, len(angles))
+	for _, a := range angles {
+		if seen[a] || a < 0 || a > 180 {
+			continue
+		}
+		seen[a] = true
+		orb := fallback
+		if v, ok := orbs[a]; ok {
+			orb = v
+		}
+		if orb < 0 {
+			orb = 0
+		}
+		cfgs = append(cfgs, AspectConfig{Name: AspectNameForAngle(a), Angle: a, Orb: orb})
+	}
+	return cfgs
+}
+
+// AspectConfigsForOrbs строит конфигурации по всем ключам карты орбисов
+// (углы без выбранного аспекта просто отсутствуют в карте).
+func AspectConfigsForOrbs(orbs map[float64]float64) []AspectConfig {
+	if len(orbs) == 0 {
+		return nil
+	}
+	angles := make([]float64, 0, len(orbs))
+	for a := range orbs {
+		if a >= 0 && a <= 180 {
+			angles = append(angles, a)
+		}
+	}
+	sort.Float64s(angles)
+	cfgs := make([]AspectConfig, 0, len(angles))
+	for _, a := range angles {
+		orb := orbs[a]
+		if orb < 0 {
+			orb = 0
+		}
+		cfgs = append(cfgs, AspectConfig{Name: AspectNameForAngle(a), Angle: a, Orb: orb})
+	}
+	return cfgs
 }
 
 // MajorAspectAngles — углы мажорных аспектов (используются по умолчанию в natal-period).

@@ -77,13 +77,22 @@ func BuildHousePoints(houses []House, numbers []int) []Position {
 // те же, что и для планетных пар (MajorAspects); ограничения max_orb и aspects
 // применяются позже в AstroResult.ApplyFilter.
 func BuildAspectsToHousePoints(planets, cusps []Position) []Aspect {
+	return BuildAspectsToHousePointsWithConfigs(planets, cusps, MajorAspects)
+}
+
+// BuildAspectsToHousePointsWithConfigs — то же с явными конфигурациями
+// аспектов (включая минорные и пользовательские орбисы).
+func BuildAspectsToHousePointsWithConfigs(planets, cusps []Position, cfgs []AspectConfig) []Aspect {
 	if len(planets) == 0 || len(cusps) == 0 {
 		return nil
+	}
+	if len(cfgs) == 0 {
+		cfgs = MajorAspects
 	}
 	out := make([]Aspect, 0, len(planets)*len(cusps))
 	for _, p := range planets {
 		for _, c := range cusps {
-			if name, _, exactDiff, isAspect := CalculateAspect(p.Longitude, c.Longitude); isAspect {
+			if name, _, exactDiff, isAspect := CalculateAspectWith(p.Longitude, c.Longitude, cfgs); isAspect {
 				out = append(out, Aspect{
 					Planet1ID: p.ID,
 					Planet2ID: c.ID,

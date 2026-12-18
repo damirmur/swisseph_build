@@ -2,6 +2,14 @@
 
 Go CLI that wraps the Swiss Ephemeris C library via cgo to compute astrological data (natal charts, synastry, planet periods, event calendars). Code and docs are in Russian; keep user-facing strings in Russian.
 
+## Per-aspect orbs (18.12.2026)
+
+`AspectConfigsForOrbs` / `AspectConfigsWithOrbs` строят конфигурации аспектов из
+карты `angle→orb`; `ComputeNatalWithOpts`, `ComputeSynastryWithOpts`,
+`ComputeNatalPeriodWithOrbs`, `ComputeCalendarWithOrbs` принимают их. `AspectDict`
+дополнен 45° (`Semisquare`) и 150° (`Quincunx`), `aspectAngle` ищет имена в
+`MajorAspects` и `AspectDict`. Старые методы без opts сохраняют прежние орбисы.
+
 ## Build & run
 
 - There is exactly one entrypoint: `cmd/astro/main.go`. Build the whole app with:
