@@ -53,3 +53,32 @@ func TestBuildAspectsToHousePointsWithConfigs(t *testing.T) {
 		t.Fatalf("аспект к куспиду: %#v", got)
 	}
 }
+
+func TestPatternConfigWithOrbs(t *testing.T) {
+	cfg := PatternConfigWithOrbs(map[float64]float64{0: 8, 60: 4, 90: 5, 120: 6, 150: 2, 180: 8})
+	if len(cfg.AspectOrbs) != 6 {
+		t.Fatalf("ожидалось 6 аспектов фигур: %#v", cfg.AspectOrbs)
+	}
+	for _, a := range cfg.AspectOrbs {
+		if a.Angle == 150 && (a.Orb != 2 || a.Name != "Quincunx") {
+			t.Fatalf("150°: %#v", a)
+		}
+		if a.Angle == 0 && a.Orb != 8 {
+			t.Fatalf("0°: %#v", a)
+		}
+	}
+	lons := []float64{0, 150, 245, 292, 210, 165, 112, 280, 180, 256}
+	pts := chartLons(lons...)
+	// С орбом 3° йод находится; без 150° в конфиге — нет.
+	if set := DetectPatternsWithOrbs(pts, map[float64]float64{0: 6, 60: 4, 90: 5, 120: 6, 150: 3, 180: 4}); len(set.Configurations) == 0 {
+		t.Fatalf("йод/конфигурации не найдены с орбисами профиля: %#v", set)
+	}
+	if set := DetectPatternsWithOrbs(pts, map[float64]float64{0: 6, 60: 4, 90: 5, 120: 6, 180: 4}); len(set.Configurations) != 0 {
+		// без 150° йода нет, но другие конфигурации в фикстуре могут быть — проверяем именно йод
+		for _, c := range set.Configurations {
+			if c.Type == ConfigYod {
+				t.Fatalf("йод не должен находиться без 150°: %#v", c)
+			}
+		}
+	}
+}
