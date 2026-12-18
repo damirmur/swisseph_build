@@ -165,6 +165,16 @@ func findExactAspectToNatal(transitID int, natalLon, angle float64, approx time.
 func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time, lat, lon float64, hsys string,
 	start, end time.Time, stepHours int, transitIDs []int, maxOrb float64, aspectAngles []float64,
 	housePoints []int, outLoc *time.Location) (*NatalPeriodData, error) {
+	return c.ComputeNatalPeriodWithOrbs(ctx, natalTime, lat, lon, hsys, start, end, stepHours,
+		transitIDs, maxOrb, aspectAngles, nil, housePoints, outLoc)
+}
+
+// ComputeNatalPeriodWithOrbs — как ComputeNatalPeriod, но с орбисами по
+// каждому углу аспекта (orbs: угол -> градусы). Для углов без записи
+// используется maxOrb; если orbs пуст — прежнее единое значение maxOrb.
+func (c *Calculator) ComputeNatalPeriodWithOrbs(ctx context.Context, natalTime time.Time, lat, lon float64, hsys string,
+	start, end time.Time, stepHours int, transitIDs []int, maxOrb float64, aspectAngles []float64,
+	orbs map[float64]float64, housePoints []int, outLoc *time.Location) (*NatalPeriodData, error) {
 
 	if stepHours <= 0 {
 		stepHours = 24
@@ -196,7 +206,12 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 		natalLons = append(natalLons, cusps[h-1])
 	}
 
-	cfgs := AspectConfigs(aspectAngles, maxOrb)
+	var cfgs []AspectConfig
+	if len(orbs) > 0 {
+		cfgs = AspectConfigsWithOrbs(aspectAngles, orbs, maxOrb)
+	} else {
+		cfgs = AspectConfigs(aspectAngles, maxOrb)
+	}
 
 	// 2. Проход по срезам периода.
 	series := TransitSeriesData{
@@ -241,6 +256,7 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 				diff := getShortestDiff(lt, ln)
 				for _, cfg := range cfgs {
 					d := math.Abs(diff - cfg.Angle)
+					orb := cfg.Orb
 					key := natalPeriodPairKey{Transit: tid, Natal: nid, Angle: cfg.Angle}
 					st := states[key]
 					if st == nil {
@@ -251,7 +267,7 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 						st.prevTime = currentTime
 						st.prevLonT = lt
 						st.prevD = d
-						st.inside = d <= maxOrb
+						st.inside = d <= orb
 						if st.inside {
 							st.minD = d
 							st.minTime = currentTime
@@ -261,15 +277,15 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 						continue
 					}
 					insidePrev := st.inside
-					insideNow := d <= maxOrb
+					insideNow := d <= orb
 					if insideNow && !insidePrev {
 						// Вход в орб: интерполяция между prev (снаружи) и сейчас (внутри).
 						f := 0.0
 						if st.prevD != d {
-							f = (st.prevD - maxOrb) / (st.prevD - d)
+							f = (st.prevD - orb) / (st.prevD - d)
 						}
 						et := st.prevTime.Add(time.Duration(f * float64(currentTime.Sub(st.prevTime))))
-						emitTransitEvent(&events, et, tid, nid, cfg, maxOrb, "enter", interpLon(st.prevLonT, lt, f), outLoc)
+						emitTransitEvent(&events, et, tid, nid, cfg, orb, "enter", interpLon(st.prevLonT, lt, f), outLoc)
 					}
 					if insideNow {
 						if !st.hasMin || d < st.minD {
@@ -283,7 +299,7 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 						// Выход из орба: интерполяция между prev (внутри) и сейчас (снаружи).
 						f := 0.0
 						if d != st.prevD {
-							f = (maxOrb - st.prevD) / (d - st.prevD)
+							f = (orb - st.prevD) / (d - st.prevD)
 						}
 						xt := st.prevTime.Add(time.Duration(f * float64(currentTime.Sub(st.prevTime))))
 						// Точный аспект — момент минимума орба эпизода.
@@ -301,7 +317,7 @@ func (c *Calculator) ComputeNatalPeriod(ctx context.Context, natalTime time.Time
 								emitTransitEvent(&events, exactTime, tid, nid, cfg, exactOrb, "exact", st.minLonT, outLoc)
 							}
 						}
-						emitTransitEvent(&events, xt, tid, nid, cfg, maxOrb, "leave", interpLon(st.prevLonT, lt, f), outLoc)
+						emitTransitEvent(&events, xt, tid, nid, cfg, orb, "leave", interpLon(st.prevLonT, lt, f), outLoc)
 						st.inside = false
 						st.hasMin = false
 						st.minD = 0
@@ -386,6 +402,7 @@ func NewNatalPeriodMeta() Meta {
 		"end":          "Конец периода (ISO-8601); по умолчанию — +1 месяц от начала",
 		"step":         "Шаг между срезами в часах (по умолчанию 24)",
 		"planets":      "Список транзитных планет (коды через запятую); по умолчанию 0-10,12",
+		"orbs":         "Орбисы по углам аспектов angle:orb через запятую (переопределяют max_orb)",
 		"max_orb":      "Орб аспекта в градусах (по умолчанию 1)",
 		"aspects":      "Фильтр углов аспектов (через запятую); по умолчанию мажорные 0,60,90,120,180",
 		"house_points": "Начала домов натала (1–12 через запятую), к куспидам которых считать аспекты транзитов; natal_id = 100+номер",

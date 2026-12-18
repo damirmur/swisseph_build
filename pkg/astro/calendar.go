@@ -83,8 +83,18 @@ func isVocPlanet(id int) bool {
 
 // ComputeCalendar выполняет генерацию календаря событий без дублирования
 func (c *Calculator) ComputeCalendar(ctx context.Context, start, end time.Time, loc *time.Location) (*AstroResult, error) {
+	return c.ComputeCalendarWithOrbs(ctx, start, end, loc, nil)
+}
+
+// ComputeCalendarWithOrbs — календарь с орбисами аспектов (угол -> градусы);
+// пустая карта — мажорные орбисы MajorAspects.
+func (c *Calculator) ComputeCalendarWithOrbs(ctx context.Context, start, end time.Time, loc *time.Location, orbs map[float64]float64) (*AstroResult, error) {
 	if loc == nil {
 		loc = time.UTC
+	}
+	cfgs := AspectConfigsForOrbs(orbs)
+	if len(cfgs) == 0 {
+		cfgs = MajorAspects
 	}
 
 	planetIDs := GetPlanetIDs()
@@ -200,7 +210,7 @@ func (c *Calculator) ComputeCalendar(ctx context.Context, start, end time.Time, 
 				prevDiff := getShortestDiff(prevLon1, prevLon2)
 				currDiff := getShortestDiff(currLon1, currLon2)
 
-				for _, asp := range MajorAspects {
+				for _, asp := range cfgs {
 					if aspectCrossed(prevLon1, prevLon2, currLon1, currLon2, asp.Angle) {
 						if math.Abs(prevDiff-asp.Angle) <= asp.Orb || math.Abs(currDiff-asp.Angle) <= asp.Orb {
 							exactTime, _ := findExactAspect(id1, id2, asp.Name, currentTime.Add(-step), currentTime)
@@ -321,7 +331,7 @@ func (c *Calculator) ComputeCalendar(ctx context.Context, start, end time.Time, 
 			prevDiff := getShortestDiff(prevMoonState, prevPlanetsState[id])
 			currDiff := getShortestDiff(moonLon, planetLon)
 
-			for _, asp := range MajorAspects {
+			for _, asp := range cfgs {
 				// Проверяем пересечение точного угла аспекта Луны с планетой
 				if aspectCrossed(prevMoonState, prevPlanetsState[id], moonLon, planetLon, asp.Angle) {
 					if math.Abs(prevDiff-asp.Angle) <= asp.Orb || math.Abs(currDiff-asp.Angle) <= asp.Orb {
