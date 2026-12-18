@@ -8,7 +8,7 @@ Go CLI that wraps the Swiss Ephemeris C library via cgo to compute astrological 
 карты `angle→orb`; `ComputeNatalWithOpts`, `ComputeSynastryWithOpts`,
 `ComputeNatalPeriodWithOrbs`, `ComputeCalendarWithOrbs` принимают их. `AspectDict`
 дополнен 45° (`Semisquare`) и 150° (`Quincunx`), `aspectAngle` ищет имена в
-`MajorAspects` и `AspectDict`. Старые методы без opts сохраняют прежние орбисы.
+`MajorAspects` и `AspectDict`. `PatternConfigWithOrbs`/`DetectPatternsWithOrbs` задают орбисы фигур из профиля. Старые методы без opts сохраняют прежние орбисы.
 
 ## Build & run
 

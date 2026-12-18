@@ -59,6 +59,20 @@ func DefaultPatternConfig() PatternConfig {
 	}
 }
 
+// PatternConfigWithOrbs — конфиг фигур с орбисами из карты angle→orb.
+// Пустая карта — DefaultPatternConfig; иначе AspectOrbs строится из ключей
+// карты (углы без записи не считаются, поэтому 150° можно отключить).
+func PatternConfigWithOrbs(orbs map[float64]float64) PatternConfig {
+	cfg := DefaultPatternConfig()
+	if len(orbs) == 0 {
+		return cfg
+	}
+	if cfgs := AspectConfigsForOrbs(orbs); len(cfgs) > 0 {
+		cfg.AspectOrbs = cfgs
+	}
+	return cfg
+}
+
 // PatternSet — результат распознавания фигур натальной карты.
 // Формат стабильный: вставляется в промпты как компактный JSON.
 type PatternSet struct {
@@ -159,6 +173,11 @@ func patternBodies(planets []PlanetPoint) []patternBody {
 // DetectPatterns — то же, что DetectPatternsWith с порогами по умолчанию.
 func DetectPatterns(planets []PlanetPoint) PatternSet {
 	return DetectPatternsWith(planets, DefaultPatternConfig())
+}
+
+// DetectPatternsWithOrbs — то же с орбисами фигур из профиля.
+func DetectPatternsWithOrbs(planets []PlanetPoint, orbs map[float64]float64) PatternSet {
+	return DetectPatternsWith(planets, PatternConfigWithOrbs(orbs))
 }
 
 // DetectPatternsWith распознаёт фигуру Джонса и аспектные конфигурации.
