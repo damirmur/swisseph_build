@@ -8,11 +8,15 @@
 //
 // Формат файла (все числа little-endian):
 //
-//	магия "GEOIDX1\0" | keyCount u32 | placeCount u32 | placeSize u32 | keySize u32
+//	магия "GEOIDX2\0" | keyCount u32 | placeCount u32 | placeSize u32 | keySize u32
 //	places  : placeCount * placeSize  байт
 //	keys    : keyCount   * keySize    байт (отсортированы по нормализованному имени)
 //	nameBlob: u32 длина + нормализованные имена, на которые ссылаются ключи
-//	strBlob : u32 длина + названия мест и таймзоны, на которые ссылаются place-записи
+//	strBlob : u32 длина + строки (названия, таймзоны, регион, страна)
+//
+// V2 (placeSize=60) в отличие от V1 (42) хранит отображаемое имя (русское),
+// регион (admin1) и название страны — чтобы автодополнение работало локально,
+// без Nominatim. V1 по-прежнему читается: старые поля просто пустые.
 //
 // Индекс строится командой cmd/geobuild и читается целиком в память (~30 МБ).
 package geo
@@ -26,29 +30,36 @@ import (
 )
 
 const (
-	magic      = "GEOIDX1\x00"
-	headerSize = len(magic) + 4*4
-	placeSize  = 42
-	keySize    = 10
+	magicV1     = "GEOIDX1\x00"
+	magicV2     = "GEOIDX2\x00"
+	headerSize  = len(magicV2) + 4*4
+	placeSizeV1 = 42
+	placeSizeV2 = 60
+	keySize     = 10
 )
 
 // Place — населённый пункт.
 type Place struct {
-	ID         int32
-	Name       string
-	Lat        float64
-	Lon        float64
-	Population int64
-	Timezone   string
-	Country    string
+	ID          int32
+	Name        string
+	DisplayName string // русское/локальное имя для подсказки; пусто = Name
+	Region      string // регион (admin1) для подсказки; может быть пустым
+	CountryName string // название страны для подсказки; может быть пустым
+	Lat         float64
+	Lon         float64
+	Population  int64
+	Timezone    string
+	Country     string
 }
 
 // Index — открытый индекс GeoNames.
 type Index struct {
-	places []byte // секция place-записей
-	keys   []byte // секция ключей
-	names  []byte // нормализованные имена
-	strs   []byte // строки (названия, таймзоны)
+	places    []byte // секция place-записей
+	keys      []byte // секция ключей
+	names     []byte // нормализованные имена
+	strs      []byte // строки (названия, таймзоны, регионы, страны)
+	placeSize int
+	version   int
 
 	placeCount int
 	keyCount   int
@@ -60,23 +71,36 @@ func Open(path string) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(b) < headerSize || string(b[:len(magic)]) != magic {
+	if len(b) < headerSize {
+		return nil, fmt.Errorf("geo: %s — слишком короткий файл индекса GeoNames", path)
+	}
+	version := 0
+	switch string(b[:len(magicV1)]) {
+	case magicV1:
+		version = 1
+	case magicV2:
+		version = 2
+	default:
 		return nil, fmt.Errorf("geo: %s — не файл индекса GeoNames", path)
 	}
-	keyCount := int(binary.LittleEndian.Uint32(b[len(magic):]))
-	placeCount := int(binary.LittleEndian.Uint32(b[len(magic)+4:]))
-	psize := int(binary.LittleEndian.Uint32(b[len(magic)+8:]))
-	ksize := int(binary.LittleEndian.Uint32(b[len(magic)+12:]))
-	if psize != placeSize || ksize != keySize {
-		return nil, fmt.Errorf("geo: %s — несовместимый формат (place=%d key=%d)", path, psize, ksize)
+	keyCount := int(binary.LittleEndian.Uint32(b[len(magicV1):]))
+	placeCount := int(binary.LittleEndian.Uint32(b[len(magicV1)+4:]))
+	psize := int(binary.LittleEndian.Uint32(b[len(magicV1)+8:]))
+	ksize := int(binary.LittleEndian.Uint32(b[len(magicV1)+12:]))
+	wantPSize := placeSizeV1
+	if version == 2 {
+		wantPSize = placeSizeV2
+	}
+	if psize != wantPSize || ksize != keySize {
+		return nil, fmt.Errorf("geo: %s — несовместимый формат (v%d place=%d key=%d)", path, version, psize, ksize)
 	}
 
 	off := headerSize
-	if off+placeCount*placeSize > len(b) {
+	if off+placeCount*psize > len(b) {
 		return nil, fmt.Errorf("geo: %s — обрезанная секция мест", path)
 	}
-	places := b[off : off+placeCount*placeSize]
-	off += placeCount * placeSize
+	places := b[off : off+placeCount*psize]
+	off += placeCount * psize
 	if off+keyCount*keySize > len(b) {
 		return nil, fmt.Errorf("geo: %s — обрезанная секция ключей", path)
 	}
@@ -94,6 +118,7 @@ func Open(path string) (*Index, error) {
 
 	return &Index{
 		places: places, keys: keys, names: nameBlob, strs: strBlob,
+		placeSize: psize, version: version,
 		placeCount: placeCount, keyCount: keyCount,
 	}, nil
 }
@@ -116,8 +141,18 @@ func (ix *Index) Places() int { return ix.placeCount }
 // Keys возвращает количество поисковых имён.
 func (ix *Index) Keys() int { return ix.keyCount }
 
+// Version возвращает версию формата индекса (1 или 2).
+func (ix *Index) Version() int { return ix.version }
+
+func (ix *Index) str(off, length int) string {
+	if off < 0 || length < 0 || off+length > len(ix.strs) {
+		return ""
+	}
+	return string(ix.strs[off : off+length])
+}
+
 func (ix *Index) place(idx int) Place {
-	b := ix.places[idx*placeSize:]
+	b := ix.places[idx*ix.placeSize:]
 	p := Place{
 		ID:         int32(binary.LittleEndian.Uint32(b[0:])),
 		Lat:        math.Float64frombits(binary.LittleEndian.Uint64(b[4:])),
@@ -125,15 +160,15 @@ func (ix *Index) place(idx int) Place {
 		Population: int64(binary.LittleEndian.Uint64(b[20:])),
 		Country:    string(b[40:42]),
 	}
-	nameOff := int(binary.LittleEndian.Uint32(b[28:]))
-	nameLen := int(binary.LittleEndian.Uint16(b[32:]))
-	tzOff := int(binary.LittleEndian.Uint32(b[34:]))
-	tzLen := int(binary.LittleEndian.Uint16(b[38:]))
-	if nameOff+nameLen <= len(ix.strs) {
-		p.Name = string(ix.strs[nameOff : nameOff+nameLen])
+	p.Name = ix.str(int(binary.LittleEndian.Uint32(b[28:])), int(binary.LittleEndian.Uint16(b[32:])))
+	p.Timezone = ix.str(int(binary.LittleEndian.Uint32(b[34:])), int(binary.LittleEndian.Uint16(b[38:])))
+	if ix.version >= 2 {
+		p.DisplayName = ix.str(int(binary.LittleEndian.Uint32(b[42:])), int(binary.LittleEndian.Uint16(b[46:])))
+		p.Region = ix.str(int(binary.LittleEndian.Uint32(b[48:])), int(binary.LittleEndian.Uint16(b[52:])))
+		p.CountryName = ix.str(int(binary.LittleEndian.Uint32(b[54:])), int(binary.LittleEndian.Uint16(b[58:])))
 	}
-	if tzOff+tzLen <= len(ix.strs) {
-		p.Timezone = string(ix.strs[tzOff : tzOff+tzLen])
+	if p.DisplayName == "" {
+		p.DisplayName = p.Name
 	}
 	return p
 }
@@ -275,13 +310,16 @@ func bytesCompare(a, b []byte) int {
 
 // SourcePlace — населённый пункт из дампа GeoNames.
 type SourcePlace struct {
-	ID       int32
-	Name     string
-	Lat, Lon float64
-	Pop      int64
-	Timezone string
-	Country  string
-	Names    []string // все варианты названия: name, asciiname, alternatenames
+	ID          int32
+	Name        string
+	DisplayName string // отображаемое имя (русское); пусто = Name
+	Region      string // регион (admin1)
+	CountryName string // название страны
+	Lat, Lon    float64
+	Pop         int64
+	Timezone    string
+	Country     string
+	Names       []string // все варианты названия: name, asciiname, alternatenames
 }
 
 // Build собирает файл индекса из набора мест.
@@ -304,10 +342,17 @@ func Build(places []SourcePlace, outPath string) error {
 		byID[p.ID] = i
 	}
 
-	placesSec := make([]byte, 0, len(places)*placeSize)
+	placesSec := make([]byte, 0, len(places)*placeSizeV2)
 	for _, p := range places {
 		nameOff, nameLen := addStr(p.Name)
 		tzOff, tzLen := addStr(p.Timezone)
+		display := p.DisplayName
+		if display == "" {
+			display = p.Name
+		}
+		displayOff, displayLen := addStr(display)
+		regionOff, regionLen := addStr(p.Region)
+		countryOff, countryLen := addStr(p.CountryName)
 		cc := p.Country + "  "
 		placesSec = appendU32(placesSec, uint32(p.ID))
 		placesSec = appendU64(placesSec, math.Float64bits(p.Lat))
@@ -318,6 +363,12 @@ func Build(places []SourcePlace, outPath string) error {
 		placesSec = appendU32(placesSec, uint32(tzOff))
 		placesSec = appendU16(placesSec, uint16(tzLen))
 		placesSec = append(placesSec, cc[0], cc[1])
+		placesSec = appendU32(placesSec, uint32(displayOff))
+		placesSec = appendU16(placesSec, uint16(displayLen))
+		placesSec = appendU32(placesSec, uint32(regionOff))
+		placesSec = appendU16(placesSec, uint16(regionLen))
+		placesSec = appendU32(placesSec, uint32(countryOff))
+		placesSec = appendU16(placesSec, uint16(countryLen))
 	}
 
 	type keyRec struct {
@@ -326,8 +377,14 @@ func Build(places []SourcePlace, outPath string) error {
 	}
 	keys := make([]keyRec, 0, len(places)*2)
 	for _, p := range places {
-		seen := make(map[string]bool, len(p.Names))
-		for _, n := range p.Names {
+		names := p.Names
+		// Отображаемое имя (например русское из alternateNamesV2) тоже должно
+		// находиться поиском, даже если его нет в cities1000.alternatenames.
+		if p.DisplayName != "" {
+			names = append(append([]string(nil), names...), p.DisplayName)
+		}
+		seen := make(map[string]bool, len(names))
+		for _, n := range names {
 			norm := Normalize(n)
 			if norm == "" || seen[norm] {
 				continue
@@ -365,10 +422,10 @@ func Build(places []SourcePlace, outPath string) error {
 	written := len(keysSec) / keySize
 
 	buf := make([]byte, 0, headerSize+len(placesSec)+len(keysSec)+len(nameBlob)+len(strBlob)+8)
-	buf = append(buf, magic...)
+	buf = append(buf, magicV2...)
 	buf = appendU32(buf, uint32(written))
 	buf = appendU32(buf, uint32(len(places)))
-	buf = appendU32(buf, placeSize)
+	buf = appendU32(buf, placeSizeV2)
 	buf = appendU32(buf, keySize)
 	buf = append(buf, placesSec...)
 	buf = append(buf, keysSec...)
