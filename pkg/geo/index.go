@@ -210,6 +210,44 @@ func (ix *Index) Lookup(city string) (Result, bool) {
 	return res, true
 }
 
+// Search ищет места по префиксу нормализованного названия (для автодополнения
+// города) и возвращает самые населённые варианты. Пустой префикс — nil.
+func (ix *Index) Search(prefix string, limit int) []Place {
+	q := Normalize(prefix)
+	if q == "" || limit <= 0 {
+		return nil
+	}
+	key := []byte(q)
+	lo := sort.Search(ix.keyCount, func(i int) bool {
+		name, _ := ix.key(i)
+		return bytesCompare(name, key) >= 0
+	})
+	seen := make(map[int]bool, limit*4)
+	out := make([]Place, 0, limit*4)
+	// Ключи отсортированы по имени, а не по населению: берём разумный запас
+	// совпадений и уже потом сортируем по населению.
+	const maxScan = 4000
+	for i := lo; i < ix.keyCount && i < lo+maxScan; i++ {
+		name, pi := ix.key(i)
+		if len(name) < len(key) || bytesCompare(name[:len(key)], key) != 0 {
+			break
+		}
+		if pi < 0 || pi >= ix.placeCount || seen[pi] {
+			continue
+		}
+		seen[pi] = true
+		out = append(out, ix.place(pi))
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Population > out[j].Population })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
 // bytesCompare сравнивает байтовые строки лексикографически.
 func bytesCompare(a, b []byte) int {
 	n := len(a)

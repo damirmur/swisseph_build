@@ -121,6 +121,32 @@ func TestLookupAlternateNames(t *testing.T) {
 	}
 }
 
+func TestSearchPrefix(t *testing.T) {
+	ix := buildTestIndex(t)
+	got := ix.Search("моск", 5)
+	if len(got) == 0 || got[0].ID != 524901 {
+		t.Fatalf("Search(моск): %+v, ожидалась Москва", got)
+	}
+	// Префикс «Mosc» находит оба Moscow, крупнейшая — первая.
+	got = ix.Search("Mosc", 5)
+	if len(got) != 2 || got[0].ID != 524901 || got[1].ID != 5601538 {
+		t.Fatalf("Search(Mosc): %+v", got)
+	}
+	if got := ix.Search("Ново", 5); len(got) == 0 || got[0].ID != 498677 {
+		t.Fatalf("Search(Ново): %+v", got)
+	}
+	if got := ix.Search("", 5); got != nil {
+		t.Fatalf("пустой префикс: %+v", got)
+	}
+	if got := ix.Search("Зззз", 5); len(got) != 0 {
+		t.Fatalf("мусорный префикс: %+v", got)
+	}
+	// Лимит соблюдается.
+	if got := ix.Search("Моск", 1); len(got) != 1 {
+		t.Fatalf("limit=1: получено %d", len(got))
+	}
+}
+
 func TestLookupUnknown(t *testing.T) {
 	ix := buildTestIndex(t)
 	for _, q := range []string{"Ззззъъъ", "qwertyuiopasdf", "", "   "} {
