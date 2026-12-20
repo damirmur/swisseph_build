@@ -118,6 +118,37 @@ func tzOffsetAt(tz, dateStr, timeStr string) float64 {
 	return float64(offset) / 3600
 }
 
+// GeoSearchResult — краткий результат локального поиска города для
+// автодополнения (координаты/таймзона; региона и страны в дампе нет).
+type GeoSearchResult struct {
+	City      string
+	Latitude  float64
+	Longitude float64
+	Timezone  string
+	Country   string
+}
+
+// LocalGeoSearch ищет города по префиксу локального индекса GeoNames без
+// сети: быстрый первый ответ для автодополнения. Пустой индекс/запрос — nil.
+func LocalGeoSearch(prefix string, limit int) []GeoSearchResult {
+	ix := localIndex()
+	if ix == nil {
+		return nil
+	}
+	places := ix.Search(prefix, limit)
+	if len(places) == 0 {
+		return nil
+	}
+	out := make([]GeoSearchResult, 0, len(places))
+	for _, p := range places {
+		out = append(out, GeoSearchResult{
+			City: p.Name, Latitude: p.Lat, Longitude: p.Lon,
+			Timezone: p.Timezone, Country: p.Country,
+		})
+	}
+	return out
+}
+
 // ─── кэш сетевых ответов (фолбэк для мест вне дампа) ────────────────────────
 
 type netGeoEntry struct {
