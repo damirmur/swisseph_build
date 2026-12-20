@@ -1,6 +1,7 @@
 package geo
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,18 +10,24 @@ import (
 func samplePlaces() []SourcePlace {
 	return []SourcePlace{
 		{
-			ID: 524901, Name: "Moscow", Lat: 55.7522, Lon: 37.6156, Pop: 10381222,
+			ID: 524901, Name: "Moscow", DisplayName: "Москва",
+			Region: "Москва", CountryName: "Россия",
+			Lat: 55.7522, Lon: 37.6156, Pop: 10381222,
 			Timezone: "Europe/Moscow", Country: "RU",
 			Names: []string{"Moscow", "Moskva", "Москва", "Москов", "Moskau"},
 		},
 		{
 			// Тёзка: Moscow, Idaho — не должен выигрывать у российской.
-			ID: 5601538, Name: "Moscow", Lat: 46.7324, Lon: -117.0002, Pop: 25060,
+			ID: 5601538, Name: "Moscow", DisplayName: "Москва",
+			Region: "Айдахо", CountryName: "США",
+			Lat: 46.7324, Lon: -117.0002, Pop: 25060,
 			Timezone: "America/Los_Angeles", Country: "US",
 			Names: []string{"Moscow", "Hog Heaven"},
 		},
 		{
-			ID: 498677, Name: "Novosibirsk", Lat: 55.0415, Lon: 82.9346, Pop: 1612833,
+			ID: 498677, Name: "Novosibirsk", DisplayName: "Новосибирск",
+			Region: "Новосибирская область", CountryName: "Россия",
+			Lat: 55.0415, Lon: 82.9346, Pop: 1612833,
 			Timezone: "Asia/Novosibirsk", Country: "RU",
 			Names: []string{"Novosibirsk", "Новосибирск"},
 		},
@@ -82,10 +89,11 @@ func TestLookupRanksByPopulation(t *testing.T) {
 		if res.Place.Timezone != "Europe/Moscow" {
 			t.Errorf("Lookup(%q): timezone=%q", q, res.Place.Timezone)
 		}
-		// «Moscow» есть и в США (Idaho), кириллическая «Москва» — только в РФ.
-		wantMatches := 1
-		if Normalize(q) == "moscow" {
-			wantMatches = 2
+		// Оба города (РФ и США, Айдахо) имеют «Moscow» и русское «Москва»;
+		// «Moskva» есть только у российской.
+		wantMatches := 2
+		if Normalize(q) == "moskva" {
+			wantMatches = 1
 		}
 		if res.Matches != wantMatches {
 			t.Errorf("Lookup(%q): совпадений %d, ожидалось %d", q, res.Matches, wantMatches)
@@ -131,6 +139,12 @@ func TestSearchPrefix(t *testing.T) {
 	got = ix.Search("Mosc", 5)
 	if len(got) != 2 || got[0].ID != 524901 || got[1].ID != 5601538 {
 		t.Fatalf("Search(Mosc): %+v", got)
+	}
+	if got[0].DisplayName != "Москва" || got[0].Region != "Москва" || got[0].CountryName != "Россия" {
+		t.Fatalf("русские подписи не прочитались: %+v", got[0])
+	}
+	if got[1].Region != "Айдахо" || got[1].CountryName != "США" {
+		t.Fatalf("подписи тёзки: %+v", got[1])
 	}
 	if got := ix.Search("Ново", 5); len(got) == 0 || got[0].ID != 498677 {
 		t.Fatalf("Search(Ново): %+v", got)
@@ -221,10 +235,93 @@ func TestRealIndex(t *testing.T) {
 			t.Errorf("Lookup(%q) → страна %s, ожидалась %s", c.q, res.Place.Country, c.country)
 		}
 	}
+	if ix.version >= 2 {
+		res, ok := ix.Lookup("Москва")
+		if !ok || res.Place.DisplayName != "Москва" || res.Place.Region != "Москва" || res.Place.CountryName != "Россия" {
+			t.Errorf("v2 подписи Москвы: %+v ok=%v", res.Place, ok)
+		}
+	}
 	// Мусор не должен находиться: раньше Nominatim отдавал для «Ззззъъъ» Японию.
 	for _, junk := range []string{"Ззззъъъ", "qwertyuiopasdf"} {
 		if res, ok := ix.Lookup(junk); ok {
 			t.Errorf("Lookup(%q) нашёл %s (%s) — так быть не должно", junk, res.Place.Name, res.Place.Country)
 		}
+	}
+}
+
+// TestOpenV1Compatible — новый бинарник должен читать старый индекс v1,
+// пока на проде он ещё не заменён на v2.
+func TestOpenV1Compatible(t *testing.T) {
+	norm := []byte("moscow")
+	strs := []byte("Moscow" + "Europe/Moscow")
+	place := make([]byte, 0, placeSizeV1)
+	place = appendU32(place, 524901)
+	place = appendU64(place, math.Float64bits(55.75))
+	place = appendU64(place, math.Float64bits(37.61))
+	place = appendU64(place, 1000)
+	place = appendU32(place, 0) // nameOff
+	place = appendU16(place, uint16(len("Moscow")))
+	place = appendU32(place, uint32(len("Moscow"))) // tzOff
+	place = appendU16(place, uint16(len("Europe/Moscow")))
+	place = append(place, 'R', 'U')
+	key := make([]byte, 0, keySize)
+	key = appendU32(key, 0)
+	key = appendU16(key, uint16(len(norm)))
+	key = appendU32(key, 0)
+
+	buf := make([]byte, 0)
+	buf = append(buf, magicV1...)
+	buf = appendU32(buf, 1) // keyCount
+	buf = appendU32(buf, 1) // placeCount
+	buf = appendU32(buf, placeSizeV1)
+	buf = appendU32(buf, keySize)
+	buf = append(buf, place...)
+	buf = append(buf, key...)
+	buf = appendU32(buf, uint32(len(norm)))
+	buf = append(buf, norm...)
+	buf = appendU32(buf, uint32(len(strs)))
+	buf = append(buf, strs...)
+
+	path := filepath.Join(t.TempDir(), "v1.idx")
+	if err := os.WriteFile(path, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ix, err := Open(path)
+	if err != nil {
+		t.Fatalf("v1 не открылся: %v", err)
+	}
+	res, ok := ix.Lookup("Moscow")
+	if !ok || res.Place.Name != "Moscow" || res.Place.Timezone != "Europe/Moscow" {
+		t.Fatalf("Lookup v1: %+v ok=%v", res, ok)
+	}
+	if res.Place.DisplayName != "Moscow" || res.Place.Region != "" || res.Place.CountryName != "" {
+		t.Fatalf("поля v1: %+v", res.Place)
+	}
+}
+
+func TestDisplayNameIsSearchable(t *testing.T) {
+	places := []SourcePlace{{
+		ID: 42, Name: "Somewhere", DisplayName: "Где-то",
+		Region: "Регион", CountryName: "Страна",
+		Lat: 1, Lon: 2, Pop: 100, Timezone: "UTC", Country: "XX",
+		Names: []string{"Somewhere"},
+	}}
+	path := filepath.Join(t.TempDir(), "cities.idx")
+	if err := Build(places, path); err != nil {
+		t.Fatal(err)
+	}
+	ix, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ix.Version() != 2 {
+		t.Fatalf("версия индекса %d, ожидалась 2", ix.Version())
+	}
+	res, ok := ix.Lookup("Где-то")
+	if !ok || res.Place.ID != 42 || res.Place.DisplayName != "Где-то" {
+		t.Fatalf("Lookup по DisplayName: %+v ok=%v", res.Place, ok)
+	}
+	if got := ix.Search("Где", 5); len(got) != 1 || got[0].ID != 42 {
+		t.Fatalf("Search по DisplayName: %+v", got)
 	}
 }

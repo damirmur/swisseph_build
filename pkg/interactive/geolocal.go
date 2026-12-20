@@ -64,6 +64,14 @@ func localIndex() *geo.Index {
 // LocalGeoAvailable сообщает, загружен ли локальный индекс (для диагностики).
 func LocalGeoAvailable() bool { return localIndex() != nil }
 
+// LocalGeoVersion возвращает версию формата загруженного индекса (0 — нет индекса).
+func LocalGeoVersion() int {
+	if ix := localIndex(); ix != nil {
+		return ix.Version()
+	}
+	return 0
+}
+
 // LocalGeoError возвращает причину, по которой индекс не загрузился.
 func LocalGeoError() error { return geoIdxErr }
 
@@ -77,8 +85,12 @@ func localGeoData(input *UserInput) (*GeoData, bool) {
 	if !ok {
 		return nil, false
 	}
+	city := res.Place.DisplayName
+	if city == "" {
+		city = res.Place.Name
+	}
 	return &GeoData{
-		City:      res.Place.Name,
+		City:      city,
 		Latitude:  res.Place.Lat,
 		Longitude: res.Place.Lon,
 		Timezone:  res.Place.Timezone,
@@ -119,13 +131,15 @@ func tzOffsetAt(tz, dateStr, timeStr string) float64 {
 }
 
 // GeoSearchResult — краткий результат локального поиска города для
-// автодополнения (координаты/таймзона; региона и страны в дампе нет).
+// автодополнения: русские подписи, регион, страна, координаты и таймзона.
 type GeoSearchResult struct {
-	City      string
-	Latitude  float64
-	Longitude float64
-	Timezone  string
-	Country   string
+	City        string // отображаемое имя (русское, если есть в индексе)
+	Region      string
+	Country     string // двухбуквенный код страны
+	CountryName string
+	Latitude    float64
+	Longitude   float64
+	Timezone    string
 }
 
 // LocalGeoSearch ищет города по префиксу локального индекса GeoNames без
@@ -141,9 +155,14 @@ func LocalGeoSearch(prefix string, limit int) []GeoSearchResult {
 	}
 	out := make([]GeoSearchResult, 0, len(places))
 	for _, p := range places {
+		city := p.DisplayName
+		if city == "" {
+			city = p.Name
+		}
 		out = append(out, GeoSearchResult{
-			City: p.Name, Latitude: p.Lat, Longitude: p.Lon,
-			Timezone: p.Timezone, Country: p.Country,
+			City: city, Region: p.Region, Country: p.Country,
+			CountryName: p.CountryName, Latitude: p.Lat, Longitude: p.Lon,
+			Timezone: p.Timezone,
 		})
 	}
 	return out
