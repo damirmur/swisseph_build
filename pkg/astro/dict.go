@@ -21,6 +21,21 @@ var PlanetDict = map[string]string{
 	"11": "North Node",
 	"12": "Lilith",
 	"13": "Osc. Apogee",
+	"15": "Chiron",
+	"16": "Pholus",
+	"17": "Ceres",
+	"18": "Pallas",
+	"19": "Juno",
+	"20": "Vesta",
+	"21": "Vertex",
+	"22": "Antivertex",
+	"30": "Part of Fortune",
+	"31": "Lot of Spirit",
+	"32": "Lot of Eros",
+	"33": "Lot of Necessity",
+	"34": "Lot of Courage",
+	"35": "Lot of Victory",
+	"36": "Lot of Nemesis",
 }
 
 // SignDict — код знака Зодиака -> английское имя.

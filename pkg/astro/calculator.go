@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"sort"
 	"time"
@@ -56,9 +57,16 @@ func GetPlanetName(id int) string {
 	names := map[int]string{
 		0: "Sun", 1: "Moon", 2: "Mercury", 3: "Venus", 4: "Mars",
 		5: "Jupiter", 6: "Saturn", 7: "Uranus", 8: "Neptune", 9: "Pluto",
-		10: "Mean Node", 12: "Lilith",
+		10: "Mean Node", 11: "True Node", 12: "Lilith",
+		15: "Chiron", 16: "Pholus", 17: "Ceres", 18: "Pallas", 19: "Juno", 20: "Vesta",
 	}
-	return names[id]
+	if name, ok := names[id]; ok {
+		return name
+	}
+	if info, ok := pointByID[id]; ok {
+		return info.Name
+	}
+	return fmt.Sprintf("Point %d", id)
 }
 
 // Флаги Swiss Ephemeris, используемые в расчёте периода. Значения совпадают
