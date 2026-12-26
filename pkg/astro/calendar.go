@@ -438,6 +438,9 @@ func (c *Calculator) ComputeCalendarWithOrbs(ctx context.Context, start, end tim
 			prevPlanetsState[id] = val
 		}
 	}
+	// 3. Затмения (солнечные и лунные): вид — в Aspect, долготы Солнца и Луны — в Degrees.
+	events = append(events, computeEclipses(start, end, loc)...)
+
 	// Стабильная сортировка: события с равной минутой сохраняют порядок добавления
 	// (суточные события, затем лунные по часам; noC — в час закрывающего аспекта),
 	// иначе отложенное закрытие дуг noC тасовало бы соседей с тем же временем.

@@ -60,6 +60,8 @@ var EventTypeDict = map[string]string{
 	"chS":  "Planet changes zodiac sign (ingress)",
 	"noC":  "Moon void of course",
 	"r":    "Direction change (direct <-> retrograde)",
+	"eclS": "Solar eclipse (kind in aspect: total, annular, hybrid, partial)",
+	"eclL": "Lunar eclipse (kind in aspect: total, partial, penumbral)",
 }
 
 // HouseDict — код системы домов -> английское имя.
