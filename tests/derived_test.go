@@ -261,4 +261,9 @@ func TestCompositeDavisonAndMidpoints(t *testing.T) {
 			t.Errorf("картина вне орбиса: %+v", p)
 		}
 	}
+	for _, h := range mp.Tree {
+		if h.Orb > 1.5 {
+			t.Errorf("дерево средней точки вне орбиса: %+v", h)
+		}
+	}
 }

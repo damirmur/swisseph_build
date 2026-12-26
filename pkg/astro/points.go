@@ -291,14 +291,8 @@ outer:
 				add(p)
 				continue
 			}
+			// Числовой токен — номер астероида как есть (1181, 136199…).
 			num := n
-			if num >= 10000 {
-				num -= 10000
-			}
-			if num >= 1000 && num < 10000 {
-				// «1000+433» / код выдачи — номер астероида.
-				num -= 1000
-			}
 			if a, ok := BuiltinAsteroid(num); ok {
 				ac := a
 				add(PointInfo{

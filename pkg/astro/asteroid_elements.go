@@ -242,18 +242,19 @@ func (c *Calculator) AsteroidPosition(t time.Time, a AsteroidElements) (lon, lat
 }
 
 // ExtraAsteroidID — код, под которым дополнительный астероид попадает в
-// planets/points: 1000 + номер астероида (не пересекается с планетами 0–36).
-func ExtraAsteroidID(number int) int { return 1000 + number }
+// planets/points: 100000 + номер астероида (не пересекается с планетами 0–36
+// и с номерами реальных астероидов вроде 1181 или 136199).
+func ExtraAsteroidID(number int) int { return 100000 + number }
 
 // ExtraAsteroidNumber — обратное преобразование кода.
 func ExtraAsteroidNumber(id int) (int, bool) {
-	if id >= 1000 {
-		return id - 1000, true
+	if id >= 100000 {
+		return id - 100000, true
 	}
 	return 0, false
 }
 
-// ParseAsteroidToken — номер астероида из токена "asteroid:433", "433", "1000+433".
+// ParseAsteroidToken — номер астероида из токена "asteroid:433", "433", "100000+433".
 func ParseAsteroidToken(tok string) (int, bool) {
 	s := strings.ToLower(strings.TrimSpace(tok))
 	s = strings.TrimPrefix(s, "asteroid:")

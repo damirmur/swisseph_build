@@ -336,12 +336,17 @@ func aspectsOuterToInner(outer, inner []Position, cfgs []AspectConfig, skipSame 
 				if orb > cfg.Orb {
 					continue
 				}
-				// Применяется/расходится: производная разности долгот.
-				relSpeed := op.Speed - 0 // натал неподвижен
-				delta := normalizeAngle(Norm360(op.Longitude) - Norm360(ip.Longitude) - cfg.Angle)
-				if cfg.Angle == 180 {
-					delta = normalizeAngle(Norm360(op.Longitude) - Norm360(ip.Longitude) - cfg.Angle)
+				// Применяется/расходится: производная разности долгот до
+				// ближайшей стороны аспекта (+angle или −angle; для 0/180
+				// стороны совпадают). Натал неподвижен в прогрессиях/дирекциях.
+				sd := normalizeAngle(Norm360(op.Longitude) - Norm360(ip.Longitude))
+				delta := normalizeAngle(sd - cfg.Angle)
+				if cfg.Angle != 0 && cfg.Angle != 180 {
+					if alt := normalizeAngle(sd + cfg.Angle); math.Abs(alt) < math.Abs(delta) {
+						delta = alt
+					}
 				}
+				relSpeed := op.Speed
 				applying := delta*relSpeed < 0
 				out = append(out, CrossAspect{
 					Planet1ID: op.ID,
@@ -456,6 +461,13 @@ func (c *Calculator) ComputeProgressedEvents(ctx context.Context, birth, start, 
 	}
 	var events []CrossEvent
 	for _, pid := range progIDs {
+		if ctx != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			default:
+			}
+		}
 		for _, nid := range natalIDs {
 			if pid == nid {
 				continue
@@ -599,6 +611,13 @@ func (c *Calculator) ComputeDirections(ctx context.Context, birth, target time.T
 	for _, p := range natal.Planets {
 		q := p
 		q.Longitude = Norm360(p.Longitude + arc)
+		// Дирекционная точка всегда движется вперёд по знакам — скорость
+		// положительная (натальная ретроградность на знак applying не влияет).
+		if sp := math.Abs(p.Speed); sp > 0 {
+			q.Speed = sp
+		} else {
+			q.Speed = 1
+		}
 		dirPlanets = append(dirPlanets, q)
 	}
 	dirCusps := make([]float64, 0, len(natal.Houses))
@@ -625,6 +644,16 @@ func (c *Calculator) ComputeDirectionEvents(ctx context.Context, birth, start, e
 	}
 	if end.Before(start) {
 		return nil, fmt.Errorf("конец периода раньше начала")
+	}
+	if end.Sub(start) > 100*365*24*time.Hour {
+		return nil, fmt.Errorf("период дирекций больше 100 лет — сократи окно")
+	}
+	if ctx != nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		default:
+		}
 	}
 	if len(dirIDs) == 0 {
 		dirIDs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
@@ -673,6 +702,13 @@ func (c *Calculator) ComputeDirectionEvents(ctx context.Context, birth, start, e
 	}
 	var events []CrossEvent
 	for _, pid := range dirIDs {
+		if ctx != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			default:
+			}
+		}
 		nP, ok := natalLon[pid]
 		if !ok {
 			continue
@@ -713,7 +749,6 @@ func (c *Calculator) ComputeDirectionEvents(ctx context.Context, birth, start, e
 		}
 	}
 	_ = angleSet
-	_ = ctx
 	sort.SliceStable(events, func(i, j int) bool { return events[i].Date.Before(events[j].Date) })
 	out := events[:0]
 	for _, e := range events {
@@ -948,7 +983,7 @@ func (c *Calculator) ComputeMidpoints(ctx context.Context, t time.Time, lat, lon
 				continue
 			}
 			o, ang, an := contact(f.Lon, m.Lon)
-			if o > 5 { // дерево — только разумно близкие значения
+			if o > orb {
 				continue
 			}
 			res.Tree = append(res.Tree, MidpointHit{

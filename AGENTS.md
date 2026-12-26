@@ -12,7 +12,7 @@ Go CLI that wraps the Swiss Ephemeris C library via cgo to compute astrological 
 
 ## Условные методы и дополнительные тела (27.12.2026)
 
-- `pkg/astro/points.go` — `ParseBodies` (default: Хирон + Церера/Паллада/Юнона/Веста; коды, `all`, `asteroids`, `lots`, `points`, `asteroid:<номер|имя>`), `ComputeNatalWithBodies`: малые тела Swiss Ephemeris (15–20), Вертекс (`swe_houses ascmc[3]`), жребии Павла (7 герметических жребиев, день/ночь), секта по высоте Солнца. Псевдо-ID: 21/22 Вертекс/Антивертекс, 30–36 жребии, `1000+номер` дополнительный астероид.
+- `pkg/astro/points.go` — `ParseBodies` (default: Хирон + Церера/Паллада/Юнона/Веста; коды, `all`, `asteroids`, `lots`, `points`, `asteroid:<номер|имя>`), `ComputeNatalWithBodies`: малые тела Swiss Ephemeris (15–20), Вертекс (`swe_houses ascmc[3]`), жребии Павла (7 герметических жребиев, день/ночь), секта по высоте Солнца. Псевдо-ID: 21/22 Вертекс/Антивертекс, 30–36 жребии, `100000+номер` дополнительный астероид.
 - `pkg/astro/asteroid_elements.go` — встроенная таблица орбитальных элементов популярных астероидов (JPL SBDB), кеплеров расчёт с прецессией J2000→дата; для остальных номеров astro-core тянет элементы из JPL SBDB и кэширует.
 - `pkg/astro/derived.go` — `ComputeProfections` (полнознаковые дома, традиционные управители, год от соляра), `ComputeProgressions` (1 день = 1 год) и `ComputeProgressedEvents`, `ComputeDirections` (`solar_arc`, `ptolemy`, `naibod`) и `ComputeDirectionEvents`, `ComputeComposite`, `ComputeDavison`, `ComputeMidpoints` (90°-диск Эбертина).
 - Тесты — `tests/derived_test.go` (пропускаются без `../ephe` или `SE_EPHE_PATH`); примеры и ручки — `docs/api/astro.md`.
